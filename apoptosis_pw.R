@@ -103,48 +103,19 @@ plot_kegg_graph(g_annotated_layout_ap, id = hgnc_symbol) +
 
 
 # -------------------------------------------
-# COMMUNITY DETECTION
-
-# Transform nw into tidygraph
-g_annotated_ap <-
-  as_tbl_graph(g_annotated_ap)
-
-# Identify communities based on nw connectivity 
-g_annotated_ap <-
-  g_annotated_ap |>  
-  mutate(infomap = group_infomap())
-
-
-# DEGREE CENTRALITY
-# Calculate number of connections per node
-g_annotated_ap <-
-  g_annotated_ap |> 
-  mutate(degree = centrality_degree())
-
-# Identify the node(s) with highest degree centrality per community 
-df_ap <-
-  g_annotated |> 
-  as_tibble() |> 
-  group_by(infomap) |> 
-  filter(degree == max(degree)) |> 
-  arrange(infomap)
-
-print(df_ap)
-
-
 # COMPARISON BETWEEN NON EXPANDED AND EXPANDED NETWORKS
 
 # Total number of nodes before and after expansion
-
 igraph::vcount(g_ap)
 igraph::vcount(g_ex_ap)
 
+# Total number of edges before and after expansion
 igraph::ecount(g_ap)
 igraph::ecount(g_ex_ap)
 
 
 # Table comparing network before and after expansion
-network_comparison <- data.frame(
+network_comparison_ap <- data.frame(
   network = c("Non-expanded", "Expanded"),
   nodes = c(igraph::vcount(g_ap), igraph::vcount(g_ex_ap)),
   edges = c(igraph::ecount(g_ap), igraph::ecount(g_ex_ap)),
@@ -152,10 +123,96 @@ network_comparison <- data.frame(
 )
 
 
+# Calculate fold change of expanded vs non-expanded network
+network_comparison_ap <- network_comparison_ap %>%
+  mutate(
+    nodes_foldch = nodes / first(nodes),
+    edges_foldch = edges / first(edges),
+    mean_degree_foldch = mean_degree / first(mean_degree)
+  )
+
+
+
+
 # Data frame with degree of each node in both networks
 degree_df_ap <- data.frame(degree = c(igraph::degree(g_ap), igraph::degree(g_ex_ap)),
-                        network = rep(
-                          c("Non-expanded", "Expanded"),
-                          c(igraph::vcount(g_ap), igraph::vcount(g_ex_ap))
-                        )) |> 
+                           network = rep(
+                             c("Non-expanded", "Expanded"),
+                             c(igraph::vcount(g_ap), igraph::vcount(g_ex_ap))
+                           )) |> 
   arrange(desc(degree))
+
+
+# Identify compounds in expanded network
+print(g_ex_ap, n=133)
+igraph::V(g_ex_ap)$name[grepl("^cpd:", igraph::V(g_ex_ap)$name)]
+
+
+
+# Identify compounds in the network used that appear in the visualization
+igraph::V(g_annotated_layout_ap)$name[grepl("^cpd:", igraph::V(g_annotated_layout_ap)$name)]
+
+
+# Number of total and unique edges
+igraph::as_data_frame(g_ex_ap, what = "edges") %>% 
+  summarise(total_edges = n(),
+            unique_edges = n_distinct(from, to),
+            duplicated_edges = n() - n_distinct(from, to))
+
+
+# ----------------------------
+# NETWORK CONNECTIVITY
+
+# Number of connected components
+components_ap <- igraph::components(g_ex_ap, mode = "weak")
+
+
+# Size of the largest connected component
+max(components_ap$csize)
+
+# Relative size of the largest connected component
+max(components_ap$csize) / igraph::vcount(g_ex_ap)
+
+
+# -------------------------------------------
+# COMMUNITY DETECTION
+
+
+# Identify communities based on nw connectivity
+set.seed(123)
+
+g_annotated_ap_comm <- g_annotated_ap |> 
+  activate(nodes) |> 
+  mutate(infomap = group_infomap())
+
+print(as.data.frame(g_annotated_ap_comm))
+
+# Number and size of communities
+g_annotated_ap_comm |> 
+  as.data.frame() |> 
+  count(infomap, sort = TRUE)
+
+
+# ------------------------------
+# DEGREE CENTRALITY
+# Calculate number of connections per node
+g_annotated_ap_comm <- g_annotated_ap_comm |> 
+  mutate(degree = centrality_degree(mode = "all"))
+
+
+# Identify the nodes with highest degree centrality per community
+df_ap <- g_annotated_ap_comm |> 
+  as_tibble() |> 
+  group_by(infomap) |> 
+  filter(degree == max(degree)) |> 
+  arrange(infomap)
+
+print(df_ap)
+
+df_ap[df_ap$degree == max(df_ap$degree), ]
+
+# Rank nodes according to degree centrality
+g_annotated_ap_comm |> 
+  as.data.frame() |> 
+  arrange(desc(degree))
+
