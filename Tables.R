@@ -1,98 +1,34 @@
 library(flextable)
 library("dplyr")
 
-network_comparison
-network_comparison_ap
-rbind(network_comparison, network_comparison_ap) |> 
-  dplyr::relocate(path) |> 
-  flextable() |> 
-  add_header_row( values = "Insuline", colwidths = 8)
 
+Insulin <- rep("Insulin", 7)
+names(Insulin) <- colnames(network_comparison)
 
-# Crear filas de agrupación
-fila_insuline <- as.data.frame(
-  matrix(NA, nrow = 1, ncol = ncol(network_comparison))
+Apoptosis <- rep("Apoptosis", 7)
+names(Apoptosis) <- colnames(network_comparison_ap)
+
+x <- rbind(
+  Insulin,
+  network_comparison |> 
+    mutate(across(where(is.numeric), \(x) round(x, digits = 2))), 
+  Apoptosis,
+  network_comparison_ap |> 
+    mutate(across(where(is.numeric), \(x) round(x, digits = 2)))
 )
 
-fila_apoptosis <- as.data.frame(
-  matrix(NA, nrow = 1, ncol = ncol(network_comparison))
-)
+colnames(x) <- gsub("(.*)_(.*)","\\1 \\2",stringr::str_to_title(colnames(x)))
+x <- x |> 
+  rename("Mean degree foldch" = `Mean_degree foldch`) 
 
-names(fila_insuline) <- names(network_comparison)
-names(fila_apoptosis) <- names(network_comparison)
-fila_insuline$path <- "Insuline"
-fila_apoptosis$path <- "Apoptosis"
+x |> 
+flextable() |> 
+  merge_at(i=1, j=1:7, part = "body") |> 
+  merge_at(i=4, j=1:7, part = "body") |> 
+  bold(part = "header", j = 1:7) |> 
+  bold(i=1, j=1, bold=TRUE, part = "body") |> 
+  bold(i=4, j=1, bold=TRUE, part = "body") 
 
-# Unir las tablas
-tabla1 <- bind_rows(
-  fila_insuline,
-  network_comparison,
-  fila_apoptosis,
-  network_comparison_ap
-)
 
-table <- flextable(tabla1) |>
-  merge_at(i = 1, j = 1:ncol(tabla1), part = "body") |>
-  merge_at(
-    i = nrow(network_comparison) + 2,
-    j = 1:ncol(tabla1),
-    part = "body"
-  ) |>
-  bold(i = c(1, nrow(network_comparison) + 2), part = "body") |>
-  align(i = c(1, nrow(network_comparison) + 2),
-        align = "center", part = "body") |>
-  delete_columns(j = "path") |>
-  colformat_double(digits = 4) |>
-  autofit()
 
-# Crear filas de agrupación
-fila_insuline <- as.data.frame(
-  matrix(NA, nrow = 1, ncol = ncol(network_comparison))
-)
 
-fila_apoptosis <- as.data.frame(
-  matrix(NA, nrow = 1, ncol = ncol(network_comparison))
-)
-
-names(fila_insuline) <- names(network_comparison)
-names(fila_apoptosis) <- names(network_comparison)
-
-fila_insuline$path <- "Insuline"
-fila_apoptosis$path <- "Apoptosis"
-
-# Unir tablas
-tabla1 <- bind_rows(
-  fila_insuline,
-  network_comparison,
-  fila_apoptosis,
-  network_comparison_ap
-)
-
-# Crear una columna para los títulos
-tabla1 <- tabla1 |>
-  mutate(Section = ifelse(
-    !is.na(path) & path %in% c("Insuline", "Apoptosis"),
-    path,
-    ""
-  )) |>
-  select(-path) |>
-  relocate(Section)
-
-# Crear flextable
-table <- flextable(tabla1) |>
-  merge_at(i = 1, j = 1:ncol(tabla1), part = "body") |>
-  merge_at(
-    i = nrow(network_comparison) + 2,
-    j = 1:ncol(tabla1),
-    part = "body"
-  ) |>
-  bold(i = c(1, nrow(network_comparison) + 2), part = "body") |>
-  align(
-    i = c(1, nrow(network_comparison) + 2),
-    align = "center",
-    part = "body"
-  ) |>
-  colformat_double(digits = 4) |>
-  autofit()
-
-table
