@@ -216,3 +216,291 @@ g_annotated_ap_comm |>
   as.data.frame() |> 
   arrange(desc(degree))
 
+# Number and size of communities
+g_annotated_ap_comm |> 
+  as.data.frame() |> 
+  count(infomap, sort = TRUE) 
+
+# -------------------------------------------
+# CENTRALITY ANALYSIS
+# Degree centrality
+degree_ap <- igraph::degree(
+  g_annotated_ap,
+  mode = "all"
+)
+
+# In-degree
+indegree_ap <- igraph::degree(
+  g_annotated_ap,
+  mode = "in"
+)
+
+# Out-degree
+outdegree_ap <- igraph::degree(
+  g_annotated_ap,
+  mode = "out"
+)
+
+# Betweenness centrality
+betweenness_ap <- igraph::betweenness(
+  g_annotated_ap,
+  directed = TRUE,
+  weights = NA
+)
+
+# Community detection
+set.seed(123)
+
+communities_ap <- igraph::cluster_infomap(
+  g_annotated_ap
+)
+
+
+#--------- 
+# NODE TYPE DISTRIBUTION
+g_annotated_ap |>
+  tidygraph::activate(nodes) |>
+  as_tibble() |>
+  count(type, sort = TRUE)
+
+# Genes without HGNC annotation
+g_annotated_ap |>
+  tidygraph::activate(nodes) |>
+  as_tibble() |>
+  summarise(
+    total_nodes = n(),
+    annotated_genes = sum(!is.na(hgnc_symbol) & hgnc_symbol != ""),
+    missing_hgnc = sum(is.na(hgnc_symbol) | hgnc_symbol == "")
+  )
+
+# Check duplicated HGNC symbols
+g_annotated_ap |>
+  tidygraph::activate(nodes) |>
+  as_tibble() |>
+  filter(!is.na(hgnc_symbol), hgnc_symbol != "") |>
+  count(hgnc_symbol, sort = TRUE) |>
+  filter(n > 1)
+
+# -------------------------------------------
+# CREATE NODE-LEVEL CATALOG
+catalog_ap <- data.frame(
+  node_id = igraph::V(g_annotated_ap)$name,
+  meta_id = igraph::V(g_annotated_ap)$meta_id,
+  type = igraph::V(g_annotated_ap)$type,
+  hgnc_symbol = igraph::V(g_annotated_ap)$hgnc_symbol,
+  
+  degree = as.numeric(degree_ap),
+  in_degree = as.numeric(indegree_ap),
+  out_degree = as.numeric(outdegree_ap),
+  betweenness = as.numeric(betweenness_ap),
+  
+  community = as.integer(
+    igraph::membership(communities_ap)
+  )
+)
+
+# Keep annotated genes only
+catalog_genes_ap <- catalog_ap |>
+  filter(
+    !is.na(hgnc_symbol),
+    hgnc_symbol != ""
+  ) |>
+  arrange(desc(degree), desc(betweenness))
+
+# Inspect results
+head(catalog_genes_ap, 130)
+
+# Check genes sharing the same KEGG meta_id
+
+catalog_genes_ap |>
+  dplyr::group_by(meta_id) |>
+  dplyr::filter(dplyr::n() > 1) |>
+  dplyr::arrange(meta_id, hgnc_symbol) |>
+  dplyr::select(
+    meta_id,
+    hgnc_symbol,
+    degree,
+    in_degree,
+    out_degree,
+    betweenness
+  )
+
+catalog_genes_ap |> arrange(desc(degree))
+
+correlation_ap <- cor.test(
+  catalog_genes_ap$degree,
+  catalog_genes_ap$betweenness,
+  method = "spearman",
+  exact = FALSE
+)
+
+correlation_ap
+
+ggplot(catalog_genes_ap, aes(x = degree)) +
+  geom_histogram(
+    binwidth = 1,
+    fill = "#D66BA0",
+    color = "white"
+  ) +
+  labs(
+    title = "Degree distribution - Apoptosis",
+    x = "Degree",
+    y = "Number of genes"
+  ) +
+  theme_classic()
+
+ggplot(
+  catalog_genes_ap,
+  aes(x = degree, y = betweenness)
+) +
+  geom_point(
+    color = "#D66BA0",
+    size = 2.5,
+    alpha = 0.8
+  ) +
+  scale_y_continuous(
+    trans = "log1p"
+  ) +
+  labs(
+    title = "Degree vs Betweenness - Apoptosis",
+    x = "Degree",
+    y = "Betweenness centrality (log1p)"
+  ) +
+  theme_classic()
+
+
+# Check identical topological profiles
+# among genes from the same KEGG entry
+
+meta_id_check_ap <- catalog_genes_ap |>
+  dplyr::group_by(meta_id) |>
+  dplyr::summarise(
+    n_genes = dplyr::n(),
+    
+    degree_values = dplyr::n_distinct(degree),
+    
+    indegree_values = dplyr::n_distinct(in_degree),
+    
+    outdegree_values = dplyr::n_distinct(out_degree),
+    
+    betweenness_values = dplyr::n_distinct(betweenness),
+    
+    .groups = "drop"
+  ) |>
+  dplyr::filter(n_genes > 1) |>
+  dplyr::arrange(desc(n_genes))
+
+meta_id_check_ap
+
+# -------------------------------------------
+# CHECK IDENTICAL NEIGHBORHOODS
+# -------------------------------------------
+
+shared_meta_ap <- catalog_genes_ap |>
+  dplyr::group_by(meta_id) |>
+  dplyr::filter(dplyr::n() > 1) |>
+  dplyr::ungroup()
+
+neighborhood_check_ap <- shared_meta_ap |>
+  dplyr::group_by(meta_id) |>
+  dplyr::summarise(
+    genes = paste(hgnc_symbol, collapse = ", "),
+    
+    identical_in_neighbors = {
+      profiles <- lapply(node_id, function(x) {
+        sort(igraph::as_ids(
+          igraph::neighbors(
+            g_annotated_ap,
+            v = x,
+            mode = "in"
+          )
+        ))
+      })
+      
+      all(vapply(
+        profiles[-1],
+        identical,
+        logical(1),
+        profiles[[1]]
+      ))
+    },
+    
+    identical_out_neighbors = {
+      profiles <- lapply(node_id, function(x) {
+        sort(igraph::as_ids(
+          igraph::neighbors(
+            g_annotated_ap,
+            v = x,
+            mode = "out"
+          )
+        ))
+      })
+      
+      all(vapply(
+        profiles[-1],
+        identical,
+        logical(1),
+        profiles[[1]]
+      ))
+    },
+    
+    .groups = "drop"
+  )
+
+neighborhood_check_ap
+
+# -------------------------------------------
+# SENSITIVITY ANALYSIS - APOPTOSIS
+# -------------------------------------------
+
+# Count genes per KEGG entry
+catalog_sensitivity_ap <- catalog_genes_ap |>
+  dplyr::group_by(meta_id) |>
+  dplyr::mutate(
+    genes_per_entry = dplyr::n()
+  ) |>
+  dplyr::ungroup()
+
+# Keep one representative per KEGG entry
+catalog_unique_ap <- catalog_sensitivity_ap |>
+  dplyr::distinct(
+    meta_id,
+    .keep_all = TRUE
+  )
+
+# Original gene-level correlation
+cor_all_ap <- cor.test(
+  catalog_genes_ap$degree,
+  catalog_genes_ap$betweenness,
+  method = "spearman",
+  exact = FALSE
+)
+
+# One observation per KEGG entry
+cor_unique_ap <- cor.test(
+  catalog_unique_ap$degree,
+  catalog_unique_ap$betweenness,
+  method = "spearman",
+  exact = FALSE
+)
+
+# Compare results
+sensitivity_comparison_ap <- data.frame(
+  analysis = c(
+    "All expanded genes",
+    "One observation per KEGG entry"
+  ),
+  observations = c(
+    nrow(catalog_genes_ap),
+    nrow(catalog_unique_ap)
+  ),
+  spearman_rho = c(
+    unname(cor_all_ap$estimate),
+    unname(cor_unique_ap$estimate)
+  ),
+  p_value = c(
+    cor_all_ap$p.value,
+    cor_unique_ap$p.value
+  )
+)
+
