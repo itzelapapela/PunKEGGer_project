@@ -30,5 +30,22 @@ flextable() |>
   bold(i=4, j=1, bold=TRUE, part = "body") 
 
 
+#------ COMMUNITY DETECTION
+g_annotated_ap_comm |> 
+  as.data.frame() |> 
+  count(infomap, sort = TRUE) |> 
+  flextable()
+
+
+#------ GENES CATALOG 
+colnames(catalog_genes_ap) <- gsub("(.*)_(.*)","\\1 \\2",stringr::str_to_title(colnames(catalog_genes_ap)))
+
+catalog_genes_ap |> 
+  arrange(desc(degree)) |> 
+  flextable() |> 
+  bold(part= "header", j=1:9)
+
+
+
 
 

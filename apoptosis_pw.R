@@ -132,8 +132,6 @@ network_comparison_ap <- network_comparison_ap %>%
   )
 
 
-
-
 # Data frame with degree of each node in both networks
 degree_df_ap <- data.frame(degree = c(igraph::degree(g_ap), igraph::degree(g_ex_ap)),
                            network = rep(
@@ -142,6 +140,89 @@ degree_df_ap <- data.frame(degree = c(igraph::degree(g_ap), igraph::degree(g_ex_
                            )) |> 
   arrange(desc(degree))
 
+degree_frequency_ap <- degree_df_ap |>
+  dplyr::count(network, degree) |>
+  dplyr::group_by(network) |>
+  dplyr::mutate(
+    percentage = n / sum(n) * 100
+  ) |>
+  dplyr::ungroup()
+
+ggplot(
+  degree_frequency_ap,
+  aes(
+    x = degree,
+    y = percentage,
+    fill = network
+  )
+) +
+  geom_col(
+    position = "dodge",
+    alpha = 0.8,
+    width = 0.85
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Non-expanded" = "#145DA0",
+      "Expanded" = "#D66BA0"
+    )
+  ) +
+  scale_x_continuous(
+    breaks = scales::pretty_breaks()
+  ) +
+  labs(
+    title = "Degree distribution - Apoptosis",
+    x = "Degree",
+    y = "Percentage of nodes (%)",
+    fill = "Network"
+  ) +
+  theme_classic()
+
+degree_frequency_ap |>
+  dplyr::arrange(network, degree) |> 
+  print(n=26)
+
+#CDF cumulative distribution function 
+cdf_ap <- degree_df_ap |>
+  dplyr::count(network, degree) |>
+  dplyr::group_by(network) |>
+  dplyr::arrange(degree, .by_group = TRUE) |>
+  dplyr::mutate(
+    cumulative_frequency = cumsum(n),
+    cdf = cumulative_frequency / sum(n),
+    cdf_percentage = cdf * 100
+  ) |>
+  dplyr::ungroup() |> 
+  print(n=26)
+
+ggplot(
+  cdf_ap,
+  aes(
+    x = degree,
+    y = cdf,
+    color = network
+  )
+) +
+  geom_step(
+    linewidth = 1.1
+  ) +
+  scale_color_manual(
+    values = c(
+      "Non-expanded" = "#145DA0",
+      "Expanded" = "#D66BA0"
+    )
+  ) +
+  labs(
+    title = "Cumulative degree distribution - Apoptosis",
+    x = "Degree",
+    y = "Cumulative probability",
+    color = "Network"
+  ) +
+  scale_y_continuous(
+    limits = c(0, 1),
+    breaks = seq(0, 1, 0.2)
+  ) +
+  theme_classic()
 
 # Identify compounds in expanded network
 print(g_ex_ap, n=133)
@@ -151,14 +232,6 @@ igraph::V(g_ex_ap)$name[grepl("^cpd:", igraph::V(g_ex_ap)$name)]
 
 # Identify compounds in the network used that appear in the visualization
 igraph::V(g_annotated_layout_ap)$name[grepl("^cpd:", igraph::V(g_annotated_layout_ap)$name)]
-
-
-# Number of total and unique edges
-igraph::as_data_frame(g_ex_ap, what = "edges") %>% 
-  summarise(total_edges = n(),
-            unique_edges = n_distinct(from, to),
-            duplicated_edges = n() - n_distinct(from, to))
-
 
 # ----------------------------
 # NETWORK CONNECTIVITY
@@ -394,7 +467,6 @@ meta_id_check_ap
 
 # -------------------------------------------
 # CHECK IDENTICAL NEIGHBORHOODS
-# -------------------------------------------
 
 shared_meta_ap <- catalog_genes_ap |>
   dplyr::group_by(meta_id) |>
@@ -451,7 +523,6 @@ neighborhood_check_ap
 
 # -------------------------------------------
 # SENSITIVITY ANALYSIS - APOPTOSIS
-# -------------------------------------------
 
 # Count genes per KEGG entry
 catalog_sensitivity_ap <- catalog_genes_ap |>
@@ -503,4 +574,7 @@ sensitivity_comparison_ap <- data.frame(
     cor_unique_ap$p.value
   )
 )
+
+
+
 
