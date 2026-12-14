@@ -122,12 +122,12 @@ table(E(g_integrated)$pathway_membership)
 
 # Consolidate common edge attributes
 edge_attributes <- c(
-  "from_legacy",
-  "to_legacy",
+  "from legacy",
+  "to legacy",
   "type",
   "subtype",
-  "type_from",
-  "type_to"
+  "type from",
+  "type to"
 )
 
 V(g_integrated)$pathway_membership <-
@@ -224,7 +224,6 @@ ggraph(g_integrated, layout = "stress") +
     fill = "Pathway membership",
     edge_color = "Pathway"
   )
-
 
 
 

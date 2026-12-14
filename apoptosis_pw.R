@@ -148,7 +148,7 @@ degree_frequency_ap <- degree_df_ap |>
   ) |>
   dplyr::ungroup()
 
-ggplot(
+p2 <- ggplot(
   degree_frequency_ap,
   aes(
     x = degree,
@@ -163,8 +163,8 @@ ggplot(
   ) +
   scale_fill_manual(
     values = c(
-      "Non-expanded" = "#145DA0",
-      "Expanded" = "#D66BA0"
+      "Non-expanded" = "#F78DA0",
+      "Expanded" = "#C61BA0"
     )
   ) +
   scale_x_continuous(
@@ -195,7 +195,7 @@ cdf_ap <- degree_df_ap |>
   dplyr::ungroup() |> 
   print(n=26)
 
-ggplot(
+p1 <- ggplot(
   cdf_ap,
   aes(
     x = degree,
@@ -208,8 +208,8 @@ ggplot(
   ) +
   scale_color_manual(
     values = c(
-      "Non-expanded" = "#145DA0",
-      "Expanded" = "#D66BA0"
+      "Non-expanded" = "#F78DA0",
+      "Expanded" = "#C61BA0"
     )
   ) +
   labs(
@@ -293,6 +293,78 @@ g_annotated_ap_comm |>
 g_annotated_ap_comm |> 
   as.data.frame() |> 
   count(infomap, sort = TRUE) 
+
+communities_ap <- igraph::cluster_infomap(g_annotated_ap)
+
+# Community membership of each node
+head(catalog_ap)
+
+view(catalog_ap) 
+
+# Number of nodes in each community
+table(catalog_ap$community)
+
+# Number of communities
+length(unique(catalog_ap$community))
+
+membership_ap <- data.frame(
+  name = names(igraph::membership(communities_ap)),
+  community = as.integer(igraph::membership(communities_ap)))
+
+#community of each node 
+edges_ap <- igraph::as_data_frame(
+  g_annotated_ap,
+  what = "edges")
+
+#connections between communities 
+edges_communities_ap <- edges_ap |> 
+   dplyr::select(from, to) |> 
+  dplyr::left_join(
+    membership_ap,
+    by = c("from" = "name")) |> 
+  dplyr::rename(community_from = community) |> 
+  dplyr::left_join(
+    membership_ap,
+    by = c("to" = "name") ) |> 
+  dplyr::rename(community_to = community)
+
+#connections between different communities 
+cross_community_edges_ap <- edges_communities_ap |> 
+  dplyr::filter(community_from != community_to)
+
+head(cross_community_edges_ap)
+
+nrow(cross_community_edges_ap)
+
+#genes as connectors
+connector_genes_ap <- dplyr::bind_rows(
+   cross_community_edges_ap |> 
+    dplyr::transmute(
+      name = from,
+      connected_community = community_to ),
+  cross_community_edges_ap |> 
+    dplyr::transmute(
+      name = to,
+      connected_community = community_from )) |> 
+  dplyr::group_by(name) |> 
+  dplyr::summarise(
+    n_other_communities = dplyr::n_distinct(
+      connected_community ),
+    n_intercommunity_edges = dplyr::n(),
+    .groups = "drop" ) |> 
+  dplyr::left_join(
+    data.frame(
+      name = V(g_annotated_ap)$name,
+      hgnc_symbol = V(g_annotated_ap)$hgnc_symbol ),
+    by = "name" ) |> 
+  dplyr::arrange(
+    desc(n_other_communities),
+    desc(n_intercommunity_edges) )
+
+head(connector_genes_ap, 20)
+connector_genes_ap$n_intercommunity_edges
+sum(connector_genes_ap$n_other_communities)
+
 
 # -------------------------------------------
 # CENTRALITY ANALYSIS

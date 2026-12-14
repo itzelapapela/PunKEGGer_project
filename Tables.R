@@ -36,12 +36,39 @@ g_annotated_ap_comm |>
   count(infomap, sort = TRUE) |> 
   flextable()
 
+df_ap |> 
+  as.data.frame() |> 
+  rename("community"=infomap) |> 
+  arrange(desc(degree)) |> 
+  flextable()
+
+colnames(g_annotated_ap_comm) <-
+  gsub("(.*)_(.*)","\\1 \\2",stringr::str_to_title(colnames(g_annotated_ap_comm)))
+
+
+
+g_annotated_ap_comm |> 
+  as.data.frame() |> 
+  arrange(desc(degree)) |> 
+  rename("community"=infomap) |> 
+  rename("meta id"=meta_id) |> 
+  rename("hgnc symbol"=hgnc_symbol) |> 
+  flextable()
+
+table(catalog_ap$community) |> 
+  as.data.frame() |> 
+  setNames(c("Community", "Number of genes")) |> 
+  flextable()
+
+connector_genes_ap |> 
+  setNames(c("Name", "Connections to other communities", "Connections to nodes from other communities", "HGNC symbol")) |> 
+  flextable()
 
 #------ GENES CATALOG 
 colnames(catalog_genes_ap) <- gsub("(.*)_(.*)","\\1 \\2",stringr::str_to_title(colnames(catalog_genes_ap)))
 
 catalog_genes_ap |> 
-  arrange(desc(degree)) |> 
+  arrange(desc(Betweenness)) |> 
   flextable() |> 
   bold(part= "header", j=1:9)
 
