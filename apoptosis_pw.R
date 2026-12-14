@@ -131,7 +131,7 @@ network_comparison_ap <- network_comparison_ap %>%
     mean_degree_foldch = mean_degree / first(mean_degree)
   )
 
-
+#------DEGREE DISTRIBUTION
 # Data frame with degree of each node in both networks
 degree_df_ap <- data.frame(degree = c(igraph::degree(g_ap), igraph::degree(g_ex_ap)),
                            network = rep(
@@ -289,6 +289,44 @@ g_annotated_ap_comm |>
   as.data.frame() |> 
   arrange(desc(degree))
 
+# -------------------------------------------
+# CENTRALITY ANALYSIS
+# Degree centrality
+degree_ap <- igraph::degree(
+  g_annotated_ap,
+  mode = "all"
+)
+
+
+
+# In-degree
+indegree_ap <- igraph::degree(
+  g_annotated_ap,
+  mode = "in"
+)
+
+# Out-degree
+outdegree_ap <- igraph::degree(
+  g_annotated_ap,
+  mode = "out"
+)
+
+# Betweenness centrality
+betweenness_ap <- igraph::betweenness(
+  g_annotated_ap,
+  directed = TRUE,
+  weights = NA
+)
+
+
+
+# Community detection
+set.seed(123)
+
+communities_ap <- igraph::cluster_infomap(
+  g_annotated_ap
+)
+
 # Number and size of communities
 g_annotated_ap_comm |> 
   as.data.frame() |> 
@@ -318,7 +356,7 @@ edges_ap <- igraph::as_data_frame(
 
 #connections between communities 
 edges_communities_ap <- edges_ap |> 
-   dplyr::select(from, to) |> 
+  dplyr::select(from, to) |> 
   dplyr::left_join(
     membership_ap,
     by = c("from" = "name")) |> 
@@ -338,7 +376,7 @@ nrow(cross_community_edges_ap)
 
 #genes as connectors
 connector_genes_ap <- dplyr::bind_rows(
-   cross_community_edges_ap |> 
+  cross_community_edges_ap |> 
     dplyr::transmute(
       name = from,
       connected_community = community_to ),
@@ -364,42 +402,6 @@ connector_genes_ap <- dplyr::bind_rows(
 head(connector_genes_ap, 20)
 connector_genes_ap$n_intercommunity_edges
 sum(connector_genes_ap$n_other_communities)
-
-
-# -------------------------------------------
-# CENTRALITY ANALYSIS
-# Degree centrality
-degree_ap <- igraph::degree(
-  g_annotated_ap,
-  mode = "all"
-)
-
-# In-degree
-indegree_ap <- igraph::degree(
-  g_annotated_ap,
-  mode = "in"
-)
-
-# Out-degree
-outdegree_ap <- igraph::degree(
-  g_annotated_ap,
-  mode = "out"
-)
-
-# Betweenness centrality
-betweenness_ap <- igraph::betweenness(
-  g_annotated_ap,
-  directed = TRUE,
-  weights = NA
-)
-
-# Community detection
-set.seed(123)
-
-communities_ap <- igraph::cluster_infomap(
-  g_annotated_ap
-)
-
 
 #--------- 
 # NODE TYPE DISTRIBUTION
@@ -481,22 +483,10 @@ correlation_ap <- cor.test(
 
 correlation_ap
 
-ggplot(catalog_genes_ap, aes(x = degree)) +
-  geom_histogram(
-    binwidth = 1,
-    fill = "#D66BA0",
-    color = "white"
-  ) +
-  labs(
-    title = "Degree distribution - Apoptosis",
-    x = "Degree",
-    y = "Number of genes"
-  ) +
-  theme_classic()
 
 ggplot(
   catalog_genes_ap,
-  aes(x = degree, y = betweenness)
+  aes(x = Degree, y = Betweenness)
 ) +
   geom_point(
     color = "#D66BA0",

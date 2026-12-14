@@ -29,8 +29,8 @@ flextable() |>
   bold(i=1, j=1, bold=TRUE, part = "body") |> 
   bold(i=4, j=1, bold=TRUE, part = "body") 
 
-
-#------ COMMUNITY DETECTION
+#----- APOPTOSIS ----------
+#------ COMMUNITY DETECTION 
 g_annotated_ap_comm |> 
   as.data.frame() |> 
   count(infomap, sort = TRUE) |> 
@@ -73,6 +73,17 @@ catalog_genes_ap |>
   bold(part= "header", j=1:9)
 
 
+#------- INSULIN --------
+table(catalog_ins$community) |> 
+  as.data.frame() |> 
+  setNames(c("Community", "Number of genes")) |> 
+  flextable()
 
+connector_genes_ins |> 
+  setNames(c("Name", "Connections to other communities", "Connections to nodes from other communities", "HGNC symbol")) |> 
+  flextable()
 
-
+colnames(catalog_genes_ins) <- gsub("(.*)_(.*)","\\1 \\2",stringr::str_to_title(colnames(catalog_genes_ins)))
+catalog_genes_ins |> 
+  flextable() |> 
+  bold(part= "header", j=1:9)
