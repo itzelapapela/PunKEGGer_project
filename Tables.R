@@ -72,6 +72,16 @@ catalog_genes_ap |>
   flextable() |> 
   bold(part= "header", j=1:9)
 
+#----- Participation coefficient 
+colnames(participation_table_ap) <- gsub("(.*)_(.*)","\\1 \\2",stringr::str_to_title(colnames(participation_table_ap)))
+participation_table_ap |> 
+  flextable()
+
+
+
+
+
+
 
 #------- INSULIN --------
 table(catalog_ins$community) |> 

@@ -8,6 +8,7 @@ library(tidyr)
 library(xml2)
 library(biomaRt)
 library(dplyr)
+library(igraph)
 
 #--- apoptosis ---
 # Step 1: Fetch KGML from KEGG using KEGGREST
@@ -584,7 +585,7 @@ neighborhood_check_ap <- shared_meta_ap |>
 neighborhood_check_ap
 
 # -------------------------------------------
-# SENSITIVITY ANALYSIS - APOPTOSIS
+# SENSITIVITY ANALYSIS 
 
 # Count genes per KEGG entry
 catalog_sensitivity_ap <- catalog_genes_ap |>
@@ -638,5 +639,384 @@ sensitivity_comparison_ap <- data.frame(
 )
 
 
+#----- PERCOLATION
+# Convert directed network into an undirected network
+g_robust_ap <- igraph::as_undirected(
+  g_annotated_ap,
+  mode = "collapse"
+)
+
+# Remove multiple edges and self-loops
+g_robust_ap <- igraph::simplify(
+  g_robust_ap,
+  remove.multiple = TRUE,
+  remove.loops = TRUE
+)
+
+# Check network dimensions
+igraph::vcount(g_robust_ap)
+igraph::ecount(g_robust_ap)
+
+# Check connected components
+igraph::components(g_robust_ap)
+
+# Check whether all network nodes have a community assignment
+setdiff(
+  igraph::V(g_robust_ap)$name,
+  catalog_ap$node_id
+)
+
+# Check whether catalog contains extra nodes
+setdiff(
+  catalog_ap$node_id,
+  igraph::V(g_robust_ap)$name
+)
+
+# Check node types
+table(catalog_ap$type)
+
+# Check duplicated node identifiers
+anyDuplicated(catalog_ap$node_id)
+
+#Only if the previous are (0) continue 
+
+# Assign community membership to network nodes
+membership_ap <- setNames(
+  catalog_ap$community,
+  catalog_ap$node_id
+)
+
+igraph::V(g_robust_ap)$community <- membership_ap[
+  igraph::V(g_robust_ap)$name
+]
 
 
+# Calculate participation coefficient
+degree_robust_ap <- igraph::degree(
+  g_robust_ap,
+  mode = "all"
+)
+
+participation_ap <- sapply(
+  seq_len(igraph::vcount(g_robust_ap)),
+  function(i) {neighbors_i <- igraph::neighbors(
+      g_robust_ap,
+      i,
+      mode = "all"
+    )
+   if (length(neighbors_i) == 0) {
+      return(0)
+    }
+   neighbor_communities <- igraph::V(g_robust_ap)$community[
+      as.integer(neighbors_i)
+    ]
+   proportions <- table(neighbor_communities) /
+      length(neighbors_i)
+   1 - sum(proportions^2)
+  }
+)
+
+# Create results table
+participation_table_ap <- data.frame(
+  name = igraph::V(g_robust_ap)$name,
+  hgnc_symbol = igraph::V(g_robust_ap)$hgnc_symbol,
+  community = igraph::V(g_robust_ap)$community,
+  degree = degree_robust_ap,
+  participation_coefficient = participation_ap
+) |> 
+  dplyr::arrange(
+    desc(participation_coefficient)
+  )
+
+head(participation_table_ap, 15)
+
+centrality_robust_ap <- catalog_ap |> 
+  dplyr::left_join(
+    participation_table_ap |> 
+      dplyr::select(
+        Name,
+        "Participation coefficient"
+      ),
+    by = c("node_id" = "Name")
+  )
+
+head(centrality_robust_ap)
+
+# Calculate degree in the undirected network
+degree_robust_ap <- igraph::degree(
+  g_robust_ap,
+  mode = "all"
+)
+
+# Calculate betweenness in the undirected network
+betweenness_robust_ap <- igraph::betweenness(
+  g_robust_ap,
+  directed = FALSE,
+  normalized = FALSE
+)
+
+# Create centrality table
+centrality_robust_ap <- data.frame(
+  name = igraph::V(g_robust_ap)$name,
+  degree = degree_ap,
+  betweenness = betweenness_ap,
+  participation_coefficient = participation_ap
+)
+
+# Add gene annotations and community membership
+centrality_robust_ap <- centrality_robust_ap |> 
+  dplyr::left_join(
+    catalog_ap |> 
+      dplyr::select(
+        node_id,
+        hgnc_symbol,
+        type,
+        community
+      ),
+    by = c("name" = "node_id")
+  )
+
+
+# Candidate genes and their original metrics
+attack_table_ap <- centrality_robust_ap |> 
+  dplyr::filter(type == "gene") |> 
+  dplyr::select(
+    name,
+    hgnc_symbol,
+    degree,
+    betweenness,
+    participation_coefficient
+  )
+
+# Degree-based attack
+attack_degree_ap <- attack_table_ap |> 
+  dplyr::arrange(desc(degree)) |> 
+  dplyr::pull(name)
+
+# Betweenness-based attack
+attack_betweenness_ap <- attack_table_ap |> 
+  dplyr::arrange(desc(betweenness)) |> 
+  dplyr::pull(name)
+
+# Participation-based attack
+attack_participation_ap <- attack_table_ap |> 
+  dplyr::arrange(desc(participation_coefficient)) |> 
+  dplyr::pull(name)
+
+# Function to evaluate network structure after each gene removal
+
+evaluate_network_ap <- function(g, n_initial) {
+  n <- igraph::vcount(g)
+  if (n == 0) {
+    return(c(
+      largest_component = 0,
+      relative_lcc = 0,
+      n_components = 0,
+      mean_finite_component_size = NA,
+      global_efficiency = 0
+    ))
+  }
+  comp <- igraph::components(g)
+  component_sizes <- comp$csize
+  largest_component <- max(component_sizes)
+  
+# Mean size of components excluding the largest
+  mean_finite <- if (length(component_sizes) > 1) {
+    mean(component_sizes[-which.max(component_sizes)])
+  } else {
+    NA_real_
+  }
+  
+# Global efficiency
+  if (n > 1) {
+    D <- igraph::distances(g)
+    D <- D[is.finite(D) & D > 0]
+    efficiency <- sum(1 / D) / (n * (n - 1))
+  } else {
+    efficiency <- 0
+  }
+  c(
+    largest_component = largest_component,
+    relative_lcc = largest_component / n_initial,
+    n_components = length(component_sizes),
+    mean_finite_component_size = mean_finite,
+    global_efficiency = efficiency
+  )
+}
+
+
+simulate_attack_ap <- function(g, removal_order) {
+  g_current <- g
+  n_initial <- igraph::vcount(g)
+  results <- vector("list", length(removal_order) + 1)
+  for (step in 0:length(removal_order)) {
+    metrics <- evaluate_network_ap(
+      g_current,
+      n_initial
+    )
+    results[[step + 1]] <- data.frame(
+      step = step,
+      fraction_removed = step / length(removal_order),
+      t(metrics)
+    )
+    if (step < length(removal_order)) {
+      g_current <- igraph::delete_vertices(
+        g_current,
+        removal_order[step + 1]
+      )
+    }
+  }
+  
+  dplyr::bind_rows(results)
+}
+
+results_degree_robust_ap <- simulate_attack_ap(
+  g_robust_ap,
+  attack_degree_ap
+)
+
+results_betweenness_robust_ap <- simulate_attack_ap(
+  g_robust_ap,
+  attack_betweenness_ap
+)
+
+results_participation_robust_ap <- simulate_attack_ap(
+  g_robust_ap,
+  attack_participation_ap
+)
+
+
+set.seed(123)
+
+n_simulations_ap <- 100
+results_random_ap <- dplyr::bind_rows(
+  lapply(seq_len(n_simulations_ap), function(i) {
+    random_order <- sample(
+      attack_table_ap$name
+    )
+    result <- simulate_attack_ap(
+      g_robust_ap,
+      random_order
+    )
+    result$replicate <- i
+    result
+  })
+)
+
+results_targeted_ap <- dplyr::bind_rows(
+  results_degree_robust_ap |> 
+    dplyr::mutate(strategy = "Degree"),
+  results_betweenness_robust_ap |> 
+    dplyr::mutate(strategy = "Betweenness"),
+  results_participation_robust_ap |> 
+    dplyr::mutate(strategy = "Participation")
+)
+
+head(results_degree_robust_ap)
+
+head(results_betweenness_robust_ap)
+
+head(results_participation_robust_ap)
+
+head(results_random_ap)
+
+results_random_summary_ap <- results_random_ap %>%
+  dplyr::group_by(step, fraction_removed) %>%
+  dplyr::summarise(
+    mean_lcc = mean(relative_lcc),
+    sd_lcc = sd(relative_lcc),
+    mean_components = mean(n_components),
+    sd_components = sd(n_components),
+    mean_efficiency = mean(global_efficiency),
+    sd_efficiency = sd(global_efficiency),
+    .groups = "drop"
+  )
+
+results_comparison_ap <- dplyr::bind_rows(
+  
+  results_degree_robust_ap %>%
+    dplyr::mutate(strategy = "Degree"),
+  
+  results_betweenness_robust_ap %>%
+    dplyr::mutate(strategy = "Betweenness"),
+  
+  results_participation_robust_ap %>%
+    dplyr::mutate(strategy = "Participation"),
+  
+  results_random_summary_ap %>%
+    dplyr::transmute(
+      step,
+      fraction_removed,
+      relative_lcc = mean_lcc,
+      n_components = mean_components,
+      global_efficiency = mean_efficiency,
+      strategy = "Random"
+    )
+  
+)
+
+
+g1 <- ggplot(
+  results_comparison_ap,
+  aes(
+    x = fraction_removed * 100,
+    y = relative_lcc,
+    color = strategy
+  )
+) +
+  geom_line(linewidth = 1) +
+  scale_color_manual(
+    values = c(
+      "Degree" = "#D66BA0",
+      "Betweenness" = "#3977A8",
+      "Participation" = "#E6A23C",
+      "Random" = "#555555"
+    )
+  ) +
+  labs(
+    title = "Structural robustness of the apoptosis network",
+    x = "Genes removed (%)",
+    y = "Relative size of the largest connected component",
+    color = "Removal strategy"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    legend.position = "bottom"
+  )
+
+g2 <- ggplot(
+  results_comparison_ap,
+  aes(
+    x = fraction_removed * 100,
+    y = n_components,
+    color = strategy
+  )
+) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Network fragmentation - Apoptosis",
+    x = "Genes removed (%)",
+    y = "Number of connected components",
+    color = "Removal strategy"
+  ) +
+  theme_classic() +
+  theme(legend.position = "bottom")
+
+g3 <- ggplot(
+  results_comparison_ap,
+  aes(
+    x = fraction_removed * 100,
+    y = global_efficiency,
+    color = strategy
+  )
+) +
+  geom_line(linewidth = 1) +
+  labs(
+    title = "Global efficiency during node removal - Apoptosis",
+    x = "Genes removed (%)",
+    y = "Global efficiency",
+    color = "Removal strategy"
+  ) +
+  theme_classic() +
+  theme(legend.position = "bottom")
