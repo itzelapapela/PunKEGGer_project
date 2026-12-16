@@ -1078,3 +1078,224 @@ fragmentation_threshold_ap <- results_comparison_ap |>
 
 fragmentation_threshold_ap
 
+#--------- NODE REMOVAL STRATEGIES - DIRECTED NETWORK
+# Calculate participation coefficient in directed network 
+membership_ap <- setNames(
+  catalog_ap$community,
+  catalog_ap$node_id
+)
+
+igraph::V(g_annotated_ap)$community <-
+  membership_ap[igraph::V(g_annotated_ap)$name]
+
+participation_out_ap <- sapply(
+  seq_len(igraph::vcount(g_annotated_ap)),
+  function(i) {
+    neighbors_i <- igraph::neighbors(
+      g_annotated_ap,
+      i,
+      mode = "out"
+    )
+    if (length(neighbors_i) == 0) return(0)
+    communities_i <- igraph::V(g_annotated_ap)$community[
+      as.integer(neighbors_i)
+    ]
+    proportions <- table(communities_i) / length(neighbors_i)
+    1 - sum(proportions^2)
+  }
+)
+
+participation_in_ap <- sapply(
+  seq_len(igraph::vcount(g_annotated_ap)),
+  function(i) {
+    neighbors_i <- igraph::neighbors(
+      g_annotated_ap,
+      i,
+      mode = "in"
+    )
+    if (length(neighbors_i) == 0) return(0)
+    communities_i <- igraph::V(g_annotated_ap)$community[
+      as.integer(neighbors_i)
+    ]
+    proportions <- table(communities_i) / length(neighbors_i)
+    1 - sum(proportions^2)
+  }
+)
+
+participation_directed_ap <- data.frame(
+  name = igraph::V(g_annotated_ap)$name,
+  hgnc_symbol = igraph::V(g_annotated_ap)$hgnc_symbol,
+  community = igraph::V(g_annotated_ap)$community,
+  in_degree = igraph::degree(
+    g_annotated_ap,
+    mode = "in"
+  ),
+  out_degree = igraph::degree(
+    g_annotated_ap,
+    mode = "out"
+  ),
+  participation_in = participation_in_ap,
+  participation_out = participation_out_ap
+)
+participation_directed_ap |> 
+  arrange(desc(participation_in))
+
+
+# Combine directed centrality measures
+attack_table_directed_ap <- catalog_ap |> 
+  dplyr::left_join(
+    participation_directed_ap |> 
+      dplyr::select(
+        name,
+        participation_in,
+        participation_out
+      ),
+    by = c("node_id" = "name")
+  ) |> 
+  dplyr::mutate(
+    participation_directed =
+      (participation_in + participation_out) / 2
+  ) |> 
+  dplyr::filter(type == "gene")
+
+
+# Degree-based removal
+attack_degree_directed_ap <- attack_table_directed_ap |> 
+  dplyr::arrange(
+    dplyr::desc(degree),
+    node_id) |> 
+  dplyr::pull(node_id)
+
+
+# Betweenness-based removal
+attack_betweenness_directed_ap <- attack_table_directed_ap |> 
+  dplyr::arrange(
+    dplyr::desc(betweenness),
+    node_id) |> 
+  dplyr::pull(node_id)
+
+
+# Participation-based removal
+attack_participation_directed_ap <- attack_table_directed_ap |> 
+  dplyr::arrange(
+    dplyr::desc(participation_directed),
+    node_id) |> 
+  dplyr::pull(node_id)
+
+
+# Random removal
+set.seed(123)
+
+attack_random_directed_ap <- sample(
+  attack_table_directed_ap$node_id
+)
+
+
+# Function to evaluate directed network structure
+evaluate_network_directed_ap <- function(g) {
+  n <- igraph::vcount(g)
+  # Weakly connected components
+  comp <- igraph::components(g, mode = "weak")
+  largest_component <- max(comp$csize)
+  # Directed global efficiency
+  d <- igraph::distances(
+    g,
+    mode = "out",
+    algorithm = "dijkstra"
+  )
+  diag(d) <- NA_real_
+  d[!is.finite(d)] <- NA_real_
+  global_efficiency <- if (n > 1) {
+    sum(1 / d, na.rm = TRUE) / (n * (n - 1))
+  } else {
+    0
+  }
+  data.frame(
+    largest_component = largest_component,
+    relative_lcc = largest_component / 131,
+    n_components = comp$no,
+    mean_component_size = mean(comp$csize),
+    global_efficiency = global_efficiency
+  )
+}
+
+simulate_attack_directed_ap <- function(
+    graph,
+    attack_order,
+    strategy
+) {
+  
+  g <- graph(graph)
+  
+  results <- list()
+  
+  # Initial network (0% removed)
+  results[[1]] <- cbind(
+    strategy = strategy,
+    step = 0,
+    fraction_removed = 0,
+    evaluate_network_directed_ap(g)
+  )
+  
+  # Sequential node removal
+  for (i in seq_along(attack_order)) {
+    
+    node_to_remove <- attack_order[i]
+    
+    vertex_to_remove <- which(
+      igraph::V(g)$name == node_to_remove
+    )
+    
+    if (length(vertex_to_remove) > 0) {
+      g <- graph(
+        g,
+        vertex_to_remove
+      )
+    }
+    results[[i + 1]] <- cbind(
+      strategy = strategy,
+      step = i,
+      fraction_removed = i / length(attack_order),
+      evaluate_network_directed_ap(g)
+    )
+  }
+  
+  dplyr::bind_rows(results)
+}
+
+
+#ERROR
+# Degree-based
+results_degree_directed_ap <-
+  simulate_attack_directed_ap(
+    g_directed_ap,
+    attack_degree_directed_ap,
+    "Degree"
+  )
+
+
+# Betweenness-based
+results_betweenness_directed_ap <-
+  simulate_attack_directed_ap(
+    g_directed_ap,
+    attack_betweenness_directed_ap,
+    "Betweenness"
+  )
+
+
+# Participation-based
+results_participation_directed_ap <-
+  simulate_attack_directed_ap(
+    g_directed_ap,
+    attack_participation_directed_ap,
+    "Participation"
+  )
+
+
+# Random
+results_random_directed_ap <-
+  simulate_attack_directed_ap(
+    g_directed_ap,
+    attack_random_directed_ap,
+    "Random"
+  )

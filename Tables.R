@@ -79,11 +79,21 @@ participation_table_ap |>
 
 
 #(AUC) of the largest component and global efficiency 
+colnames(auc_robust_ap) <- gsub("(.*)_(.*)","\\1 \\2 \\3",stringr::str_to_title(colnames(auc_robust_ap)))
+
 auc_robust_ap |> 
   as.data.frame() |> 
-  flextable()
+  setNames(c("Stategy", "AUC largest component", "AUC global efficiency")) |> 
+  mutate(across(where(is.numeric), function(i){round(i, digits=2)})) |> 
+  flextable() |> 
+  bold(part= "header", j=1:3) 
 
-
+fragmentation_threshold_ap |> 
+  as.data.frame() |> 
+  setNames(c("Strategy", "Fragmentation threshold", "Relative LCC at threshold")) |> 
+  mutate(across(where(is.numeric), function(i){round(i, digits=2)})) |> 
+  flextable() |> 
+  bold(part= "header", j=1:3) 
 
 
 #------- INSULIN --------
