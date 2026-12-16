@@ -78,7 +78,10 @@ participation_table_ap |>
   flextable()
 
 
-
+#(AUC) of the largest component and global efficiency 
+auc_robust_ap |> 
+  as.data.frame() |> 
+  flextable()
 
 
 

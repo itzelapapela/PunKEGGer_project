@@ -9,6 +9,7 @@ library(xml2)
 library(biomaRt)
 library(dplyr)
 library(igraph)
+library(ggplot2)
 
 #--- apoptosis ---
 # Step 1: Fetch KGML from KEGG using KEGGREST
@@ -920,8 +921,8 @@ head(results_participation_robust_ap)
 
 head(results_random_ap)
 
-results_random_summary_ap <- results_random_ap %>%
-  dplyr::group_by(step, fraction_removed) %>%
+results_random_summary_ap <- results_random_ap |> 
+  dplyr::group_by(step, fraction_removed) |> 
   dplyr::summarise(
     mean_lcc = mean(relative_lcc),
     sd_lcc = sd(relative_lcc),
@@ -934,16 +935,16 @@ results_random_summary_ap <- results_random_ap %>%
 
 results_comparison_ap <- dplyr::bind_rows(
   
-  results_degree_robust_ap %>%
+  results_degree_robust_ap |> 
     dplyr::mutate(strategy = "Degree"),
   
-  results_betweenness_robust_ap %>%
+  results_betweenness_robust_ap |> 
     dplyr::mutate(strategy = "Betweenness"),
   
-  results_participation_robust_ap %>%
+  results_participation_robust_ap |> 
     dplyr::mutate(strategy = "Participation"),
   
-  results_random_summary_ap %>%
+  results_random_summary_ap |> 
     dplyr::transmute(
       step,
       fraction_removed,
@@ -952,7 +953,6 @@ results_comparison_ap <- dplyr::bind_rows(
       global_efficiency = mean_efficiency,
       strategy = "Random"
     )
-  
 )
 
 
@@ -967,14 +967,14 @@ g1 <- ggplot(
   geom_line(linewidth = 1) +
   scale_color_manual(
     values = c(
-      "Degree" = "#D66BA0",
-      "Betweenness" = "#3977A8",
-      "Participation" = "#E6A23C",
-      "Random" = "#555555"
+      "Degree" = "#543e45",
+      "Betweenness" = "#F098B0",
+      "Participation" = "#BD838C",
+      "Random" = "#C6123c"
     )
   ) +
   labs(
-    title = "Structural robustness of the apoptosis network",
+    title = "Apoptosis: Structural robustness",
     x = "Genes removed (%)",
     y = "Relative size of the largest connected component",
     color = "Removal strategy"
@@ -982,7 +982,7 @@ g1 <- ggplot(
   theme_classic() +
   theme(
     plot.title = element_text(hjust = 0.5),
-    legend.position = "bottom"
+    legend.position = "none"
   )
 
 g2 <- ggplot(
@@ -994,8 +994,16 @@ g2 <- ggplot(
   )
 ) +
   geom_line(linewidth = 1) +
+  scale_color_manual(
+    values = c(
+      "Degree" = "#543e45",
+      "Betweenness" = "#F098B0",
+      "Participation" = "#BD838C",
+      "Random" = "#C6123c"
+    )
+  ) +
   labs(
-    title = "Network fragmentation - Apoptosis",
+    title = "Network fragmentation",
     x = "Genes removed (%)",
     y = "Number of connected components",
     color = "Removal strategy"
@@ -1012,11 +1020,61 @@ g3 <- ggplot(
   )
 ) +
   geom_line(linewidth = 1) +
+  scale_color_manual(
+    values = c(
+      "Degree" = "#543e45",
+      "Betweenness" = "#F098B0",
+      "Participation" = "#BD838C",
+      "Random" = "#C6123c"
+    )
+  ) +
   labs(
-    title = "Global efficiency during node removal - Apoptosis",
+    title = "Global efficiency during node removal",
     x = "Genes removed (%)",
     y = "Global efficiency",
     color = "Removal strategy"
   ) +
   theme_classic() +
-  theme(legend.position = "bottom")
+  theme(legend.position = "none")
+
+# Function to calculate area under the curve
+calculate_auc_ap <- function(x, y) {
+  ord <- order(x)
+  x <- x[ord]
+  y <- y[ord]
+  sum(
+    diff(x) *
+      (head(y, -1) + tail(y, -1)) / 2
+  )
+}
+
+
+# Calculate AUC for each strategy
+auc_robust_ap <- results_comparison_ap |> 
+  dplyr::group_by(strategy) |> 
+  dplyr::summarise(
+    AUC_largest_component = calculate_auc_ap(
+      fraction_removed,
+      relative_lcc ),
+    AUC_global_efficiency = calculate_auc_ap(
+      fraction_removed,
+      global_efficiency
+    ),
+    .groups = "drop" )
+
+
+fragmentation_threshold_ap <- results_comparison_ap |> 
+  dplyr::group_by(strategy) |> 
+  dplyr::filter(relative_lcc <= 0.50) |> 
+  dplyr::slice_min(
+    order_by = fraction_removed,
+    n = 1,
+    with_ties = FALSE) |> 
+  dplyr::ungroup() |> 
+  dplyr::transmute(
+    strategy,
+    fragmentation_threshold = fraction_removed * 100,
+    relative_lcc_at_threshold = relative_lcc)
+
+fragmentation_threshold_ap
+
